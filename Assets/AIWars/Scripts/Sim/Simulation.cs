@@ -345,13 +345,18 @@ namespace AIWars.Sim
                 return;
             }
 
-            // 3. enemy unit within aggro range -> step straight toward it
-            if (enemyUnit != null)
+            // 3. enemy unit within aggro range -> step straight toward it, but only with a clear line to it.
+            //    Chasing through a wall just pins the unit against the building, so in that case keep marching.
+            if (enemyUnit != null && HasClearLine(u.X, u.Z, enemyUnit.X, enemyUnit.Z))
             {
                 u.TargetUnitId = enemyUnit.Id;
-                u.State = UnitState.Moving;
+                float beforeX = u.X, beforeZ = u.Z;
                 MoveTowardsBlocked(u, enemyUnit.X, enemyUnit.Z, stats.Speed * dt);
-                return;
+                if (Sq(u.X - beforeX, u.Z - beforeZ) > 1e-8f)
+                {
+                    u.State = UnitState.Moving;
+                    return;
+                }
             }
 
             // 4. follow flow field toward nearest enemy building
@@ -369,8 +374,13 @@ namespace AIWars.Sim
             int px = parent % Width, pz = parent / Width;
             if (_buildingAt[parent] >= 0)
             {
-                // next cell is the enemy building itself; we are adjacent but out of range (shouldn't happen for range>=1)
-                u.State = UnitState.Idle;
+                // The next cell is an enemy building we are not in range of yet. This happens when the building is a
+                // diagonal neighbour and we sit in the far corner of our cell (e.g. after sliding along a wall).
+                // Close the gap instead of idling; step 2 attacks as soon as the range check passes.
+                var target = _buildingById[_buildingAt[parent]];
+                u.TargetBuildingId = target.Id;
+                u.State = UnitState.Moving;
+                MoveTowardsBlocked(u, target.CenterX, target.CenterZ, stats.Speed * dt);
                 return;
             }
             u.State = UnitState.Moving;
@@ -402,6 +412,20 @@ namespace AIWars.Sim
                 if (d <= range && d < bestD) { bestD = d; best = b; }
             }
             return best;
+        }
+
+        /// <summary>True when the straight segment between two points crosses no building cell.</summary>
+        private bool HasClearLine(float x0, float z0, float x1, float z1)
+        {
+            float dx = x1 - x0, dz = z1 - z0;
+            float len = (float)Math.Sqrt(dx * dx + dz * dz);
+            int samples = Math.Max(1, (int)Math.Ceiling(len / 0.25f));
+            for (int i = 1; i < samples; i++)
+            {
+                float t = i / (float)samples;
+                if (IsCellBlocked((int)Math.Floor(x0 + dx * t), (int)Math.Floor(z0 + dz * t))) return false;
+            }
+            return true;
         }
 
         /// <summary>Distance from a point to the nearest point of a cell's square.</summary>
