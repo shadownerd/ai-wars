@@ -41,8 +41,8 @@ namespace AIWars
         [Header("Rounds / agent play")]
         [Tooltip("Simulated seconds per agent round.")]
         public float RoundSeconds = 5f;
-        [Tooltip("An invalid (rule-breaking) agent command still consumes the round as idle.")]
-        public bool InvalidConsumesRound = true;
+        [Tooltip("Upper bound on commands an agent may submit in one round (0 = unlimited).")]
+        public int MaxCommandsPerRound = 0;
 
         [Header("MCP")]
         public bool AutoStartMcp = true;
@@ -216,20 +216,20 @@ namespace AIWars
         }
 
         /// <summary>
-        /// Rounds mode: apply the agent's command for this round and start simulating the next RoundSeconds.
-        /// Returns false (with a reason) when no command can be accepted right now.
+        /// Rounds mode: apply the agent's commands for this round (in order, each validated on its own)
+        /// and start simulating the next RoundSeconds. Returns false (with a reason) when nothing can be accepted right now.
         /// </summary>
-        public bool SubmitAgentCommand(SimCommand cmd, string rawText, out CommandResult result, out string reason)
+        public bool SubmitAgentCommands(IList<SimCommand> cmds, IList<string> rawTexts, List<CommandResult> results, out string reason)
         {
-            result = default;
             reason = null;
             if (Mode != RunMode.Rounds) { reason = "no agent game running (call start_game)"; return false; }
             if (Phase == RoundPhase.GameOver) { reason = "game is over"; return false; }
             if (Phase != RoundPhase.WaitingForAgent) { reason = "round is still simulating; call wait_for_turn"; return false; }
 
-            result = Issue(0, cmd, silent: false, rawText: rawText);
-            if (!result.Ok && !InvalidConsumesRound)
-                return true; // round stays open; the agent may try again
+            int n = cmds.Count;
+            if (MaxCommandsPerRound > 0 && n > MaxCommandsPerRound) n = MaxCommandsPerRound;
+            for (int i = 0; i < n; i++)
+                results.Add(Issue(0, cmds[i], silent: i < n - 1, rawText: rawTexts != null && i < rawTexts.Count ? rawTexts[i] : null));
 
             Phase = RoundPhase.Simulating;
             _roundRemaining = RoundSeconds;
@@ -355,7 +355,7 @@ namespace AIWars
               .Append(" | round length ").Append(RoundSeconds.ToString("0.#")).Append("s of game time").AppendLine();
             sb.Append(Snapshot.ToText(Sim, 0, includeMap: true, includeLegalCells: true));
             if (Phase == RoundPhase.WaitingForAgent)
-                sb.AppendLine("Submit exactly one command for this round with submit_command. Grammar: " + CommandParser.Grammar);
+                sb.AppendLine("Submit your commands for this round with submit_command (as many as you want, one per line; they run in order). Grammar: " + CommandParser.Grammar);
             return sb.ToString();
         }
     }

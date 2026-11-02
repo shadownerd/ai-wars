@@ -56,8 +56,8 @@ Rock–paper–scissors damage bonus (×1.5): **Archer → Melee**, **Melee → 
 | `train` | unit, buildingId (optional) | Queue a unit at a barracks. If no id, picks the shortest queue. |
 | `idle`  | — | Do nothing this round. |
 
-All commands are plain data (`SimCommand`) so human UI, test bot, replay log and the MCP bridge
-feed the simulation identically.
+All commands are plain data (`SimCommand`) so human UI, test bot, replay log and the MCP server
+feed the simulation identically. An agent may issue any number of commands per round; they are applied in order.
 
 ---
 
@@ -88,8 +88,8 @@ Assets/AIWars/Scripts
 Key principles that make the AI layer a drop-in later:
 1. **Sim is pure C#** and steps at a fixed rate (10 Hz). Rendering interpolates nothing fancy; it
    just mirrors state every frame.
-2. **Clock is separate.** Real-time for humans. For AI play the runner will advance N steps per
-   "round", then wait for both commands (lockstep) — same sim, no hacks.
+2. **Clock is separate.** Real-time for humans. For AI play the runner advances one round of
+   steps, then waits for the agent's commands (lockstep) — same sim, no hacks.
 3. **Snapshot is the observation.** The HUD's text panel shows exactly what the AI will see, so the
    observation is validated while playing by hand.
 4. **Both commands apply at the same instant** at the start of a round, so neither side gets a
@@ -101,8 +101,8 @@ Key principles that make the AI layer a drop-in later:
 
 - [x] M0 — Design agreed.
 - [x] **M1 — Playable prototype.** Sim, 3D debug scene, HUD, test bot. Verified: bot-vs-bot match runs to a win, click-to-place and train work.
-- [x] M2 — Agent layer, hosted INSIDE Unity (no Node bridge): rounds mode (sim pauses for the agent's one
-      command per 5 s round), an MCP server over Streamable HTTP that lives and dies with Play mode,
+- [x] M2 — Agent layer, hosted INSIDE Unity (no Node bridge): rounds mode (sim pauses for the agent's
+      commands each 5 s round; any number per round, applied in order), an MCP server over Streamable HTTP that lives and dies with Play mode,
       tools `read_rules`, `get_status`, `start_game`, `wait_for_turn`, `submit_command`, `suggest_sites`,
       `get_game_log`, `read_memory`, `write_memory`, `get_results`. Every game recorded to `Runs/`.
       Bot personalities (balanced, rusher, boomer, turtle). See `Docs/RUNBOOK.md`.

@@ -17,7 +17,7 @@ namespace AIWars.Net
         {
             s.Instructions =
                 "AI Wars: a tiny RTS. You are P1 and play against a scripted bot. Flow: read_rules -> read_memory -> get_results -> " +
-                "start_game -> repeat submit_command (one command per round; it returns the next state) until GAME OVER -> " +
+                "start_game -> repeat submit_command (any number of commands per round, one per line; it returns the next state) until GAME OVER -> " +
                 "get_game_log -> write_memory with what you learned. Your score is the game time it takes you to destroy the bot's town hall (lower is better).";
 
             s.RegisterTool("read_rules", "Full rules of AI Wars (buildings, units, costs, placement rule, combat, command grammar). Read once per session.",
@@ -51,19 +51,37 @@ namespace AIWars.Net
                 McpServer.EmptySchema(), (a, ct) => WaitForRound(r, ct, ""));
 
             s.RegisterTool("submit_command",
-                "Submit your ONE command for this round, e.g. 'build farm 3 4', 'build barracks 5 2', 'train archer', 'train knight 17', 'idle'. " +
-                "The round is then simulated and the NEXT observation is returned. A rule-breaking command (no gold, illegal cell) wastes the round as idle; a syntax error does not.",
-                Schema(("command", "string", "One command in the grammar: " + CommandParser.Grammar, true)),
+                "Submit ALL your commands for this round, one per line (or separated by ';'), e.g. \"build barracks 4 3\\nbuild farm 2 2\\ntrain archer\". " +
+                "They are applied in order, each checked on its own (gold is deducted as you go). The round is then simulated and the NEXT observation is returned. " +
+                "A rule-breaking command (no gold, illegal cell, pop cap) is reported and skipped; the round still proceeds. If nothing parses, the round stays open. Use 'idle' to do nothing.",
+                Schema(("commands", "string", "One or more commands, one per line. Grammar: " + CommandParser.Grammar, false),
+                       ("command", "string", "Alias of 'commands' (kept for compatibility).", false)),
                 (a, ct) =>
                 {
-                    string raw = a.Value<string>("command") ?? "";
-                    if (!CommandParser.TryParse(raw, out var cmd, out var err))
-                        return Task.FromResult(ToolResult.Error($"could not parse '{raw}': {err}. The round is still open; submit again."));
-                    if (!r.SubmitAgentCommand(cmd, raw, out var res, out var reason))
+                    string raw = a.Value<string>("commands") ?? a.Value<string>("command") ?? "";
+                    var cmds = new List<SimCommand>();
+                    var raws = new List<string>();
+                    var parseErrors = new List<string>();
+                    foreach (var part in raw.Split(new[] { '\n', ';' }, StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        string line = part.Trim();
+                        if (line.Length == 0) continue;
+                        if (CommandParser.TryParse(line, out var cmd, out var err)) { cmds.Add(cmd); raws.Add(line); }
+                        else parseErrors.Add($"'{line}': {err}");
+                    }
+                    if (cmds.Count == 0)
+                        return Task.FromResult(ToolResult.Error("no valid command found. " + string.Join(" | ", parseErrors) + " The round is still open; submit again."));
+                    var results = new List<CommandResult>();
+                    if (!r.SubmitAgentCommands(cmds, raws, results, out var reason))
                         return Task.FromResult(ToolResult.Error(reason));
-                    string ack = $"Round {r.Round}: {cmd} -> {res.Message}" + (res.Ok ? "" : r.InvalidConsumesRound ? " (INVALID: round spent idle)" : " (INVALID: round still open, submit again)") + "\n\n";
-                    if (!res.Ok && !r.InvalidConsumesRound) return Task.FromResult(ToolResult.Error(ack + r.BuildObservation()));
-                    return WaitForRound(r, ct, ack);
+                    var ack = new StringBuilder();
+                    ack.Append("Round ").Append(r.Round).Append(" commands:").AppendLine();
+                    for (int i = 0; i < results.Count; i++)
+                        ack.Append("  ").Append(cmds[i]).Append(" -> ").Append(results[i].Ok ? "OK: " : "REJECTED: ").Append(results[i].Message).AppendLine();
+                    if (cmds.Count > results.Count) ack.Append("  (").Append(cmds.Count - results.Count).Append(" more ignored: per-round limit ").Append(r.MaxCommandsPerRound).Append(")").AppendLine();
+                    foreach (var pe in parseErrors) ack.Append("  skipped (syntax): ").Append(pe).AppendLine();
+                    ack.AppendLine();
+                    return WaitForRound(r, ct, ack.ToString());
                 });
 
             s.RegisterTool("suggest_sites",
@@ -209,7 +227,7 @@ namespace AIWars.Net
             sb.AppendLine();
             sb.AppendLine($"Map: {c.Width}x{c.Height} grid. x grows right, z grows up. You are P1 with your town hall at {r.Sim.TownHall(0)?.Cell}; the bot's town hall is at {r.Sim.TownHall(1)?.Cell}.");
             sb.AppendLine("Win: destroy the enemy town hall. Lose: yours is destroyed. Your score is the game time at which you win (lower is better).");
-            sb.AppendLine($"Time: the game advances in rounds of {r.RoundSeconds:0.#} seconds of game time. Each round you submit exactly ONE command. The bot acts continuously inside those seconds.");
+            sb.AppendLine($"Time: the game advances in rounds of {r.RoundSeconds:0.#} seconds of game time. Each round you submit as many commands as you like (one per line); they are applied in order at the start of the round. The bot acts continuously inside those seconds.");
             sb.AppendLine();
             sb.AppendLine("## Economy");
             sb.AppendLine($"- Start: town hall + 2 farms + {c.StartGold:0} gold. Every COMPLETED farm yields {c.FarmIncomePerSecond:0.#} gold/s. Nothing else makes gold.");
@@ -235,11 +253,12 @@ namespace AIWars.Net
             sb.AppendLine("- A trained unit spawns next to its barracks and MARCHES toward the nearest enemy building by path, attacking enemy units in range on the way, then the building. You never control units.");
             sb.AppendLine("- Because buildings block movement, walls of houses force enemies to chew through them; forward buildings are attacked first.");
             sb.AppendLine();
-            sb.AppendLine("## Commands (one per round)");
+            sb.AppendLine("## Commands (any number per round, one per line)");
             sb.AppendLine("- build <farm|house|barracks> <x> <z>      e.g. build farm 3 4");
             sb.AppendLine("- train <melee|archer|knight> [barracksId]   e.g. train archer   /  train knight 17  (default: shortest queue)");
             sb.AppendLine("- idle");
-            sb.AppendLine("- A command that breaks a rule (not enough gold, occupied/illegal cell, pop cap, queue full) " + (r.InvalidConsumesRound ? "WASTES the round as idle." : "leaves the round open."));
+            sb.AppendLine("- Commands are checked one by one in order; gold and population are deducted as they succeed. A command that breaks a rule (not enough gold, occupied/illegal cell, pop cap, queue full) is rejected and skipped; the others still apply.");
+            sb.AppendLine("- Example round: build barracks 4 3 / build farm 2 2 / train archer (three lines in one submit_command).");
             sb.AppendLine();
             sb.AppendLine("## Observation");
             sb.AppendLine("Each round you get: your gold/income/pop, your buildings (with queues), your units, the enemy's buildings and units with positions, the legal build cells, an ASCII map (UPPER = yours, lower = enemy; T town hall, F farm, H house, B barracks, * your soldiers, x enemy soldiers) and recent events.");

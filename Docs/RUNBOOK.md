@@ -23,7 +23,7 @@ Unattended loop (N games): `Tools/train.sh 10` (uses `Tools/mcp.json`; adjust fl
 
 ## 3. Tools the agent sees
 `read_rules`, `get_status`, `start_game`, `wait_for_turn`, `submit_command`, `suggest_sites`, `get_game_log`, `read_memory`, `write_memory`, `get_results`.
-`submit_command` applies the command, simulates one round (5 s game time at the chosen speed) and returns the next observation, so a game of 60 rounds is ~60 tool calls.
+`submit_command` takes any number of commands (one per line), applies them in order, simulates one round (5 s game time at the chosen speed) and returns the next observation, so a game of 60 rounds is ~60 tool calls.
 
 ## 4. Where the data goes (for analysis / the video)
 ```
@@ -38,7 +38,7 @@ Human and bot-vs-bot games are recorded too (agent column empty), so you have ba
 Summarise and chart: `python3 Tools/analyze_runs.py` → prints tables and writes `Runs/analysis.md` (and PNG charts if matplotlib is installed).
 
 ## 5. Knobs
-- GameRunner (inspector or `AIWars > Add Game Runner To Scene`): `RoundSeconds`, `InvalidConsumesRound`, `McpPort`.
+- GameRunner (inspector or `AIWars > Add Game Runner To Scene`): `RoundSeconds`, `MaxCommandsPerRound` (0 = unlimited), `McpPort`.
 - `start_game` args: `bot_style` (balanced/rusher/boomer/turtle/random), `speed` (1 to watch, 4-8 to train), `seed`.
 - HUD: P1 mode cycles Human → Bot → Agent; the style button next to a Bot picks its personality.
 
