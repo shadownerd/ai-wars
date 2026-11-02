@@ -71,13 +71,16 @@ Assets/AIWars/Scripts
 │   ├── SimCommand.cs       Command records + validation result
 │   ├── Simulation.cs       State + Step(dt) + Apply(command)
 │   ├── FlowField.cs        Multi-source Dijkstra over the grid, per player
-│   ├── Snapshot.cs         JSON-friendly observation per player
-│   └── SimpleBot.cs        Heuristic opponent for solo testing
+│   ├── Snapshot.cs         Text observation per player (what the agent sees)
+│   ├── CommandParser.cs    Agent text grammar -> SimCommand
+│   └── SimpleBot.cs        Scripted opponent with personalities
 ├── Runtime/    Unity glue. Reads the sim, never writes it except via commands.
 │   ├── GameBootstrap.cs    Creates everything at runtime (camera, light, ground, views, HUD)
 │   ├── GameRunner.cs       Owns the Simulation and the clock (fixed step, speed, pause)
 │   ├── MapView.cs          Spawns/updates building & unit visuals + HP bars
-│   └── PlacementInput.cs   Mouse → cell, legal-cell highlights
+│   ├── PlacementInput.cs   Mouse → cell, legal-cell highlights
+│   ├── GameRecorder.cs     Runs/ ledger, per-game jsonl, agent memory files
+│   └── Net/McpServer.cs    MCP (Streamable HTTP) server + Net/AIWarsTools.cs tool handlers
 └── UI/
     └── DebugHud.cs         uGUI built from code: resources, build/train buttons, snapshot panel
 ```
@@ -98,11 +101,14 @@ Key principles that make the AI layer a drop-in later:
 
 - [x] M0 — Design agreed.
 - [x] **M1 — Playable prototype.** Sim, 3D debug scene, HUD, test bot. Verified: bot-vs-bot match runs to a win, click-to-place and train work.
-- [ ] M2 — Rules doc for agents (`Docs/RULES.md`), compact text observation, game log + replay.
-- [ ] M3 — Bridge: Unity ⇄ local WebSocket; Node MCP server (`read_rules`, `wait_for_turn`,
-      `submit_command`, `suggest_sites`, `get_game_log`, `read_memory`, `write_memory`).
-- [ ] M4 — Desktop app matches (Claude Desktop, ChatGPT Desktop) with lockstep rounds.
-- [ ] M5 — Batch runner via Claude Agent SDK / OpenAI Agents SDK for many games + memory evolution.
+- [x] M2 — Agent layer, hosted INSIDE Unity (no Node bridge): rounds mode (sim pauses for the agent's one
+      command per 5 s round), an MCP server over Streamable HTTP that lives and dies with Play mode,
+      tools `read_rules`, `get_status`, `start_game`, `wait_for_turn`, `submit_command`, `suggest_sites`,
+      `get_game_log`, `read_memory`, `write_memory`, `get_results`. Every game recorded to `Runs/`.
+      Bot personalities (balanced, rusher, boomer, turtle). See `Docs/RUNBOOK.md`.
+- [ ] M3 — Agent vs bot training runs with Claude Code (`Tools/train.sh`), analysis (`Tools/analyze_runs.py`),
+      harder bot levels once the agent wins reliably.
+- [ ] M4 — Second agent (ChatGPT via HTTPS tunnel) and agent-vs-agent lockstep with timeouts.
 
 ---
 

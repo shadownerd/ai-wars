@@ -18,9 +18,9 @@ namespace AIWars.UI
         private GameRunner _runner;
         private PlacementInput _input;
 
-        private TextMeshProUGUI _p1Text, _p2Text, _messageText, _eventsText, _snapshotText, _bannerText, _helpText;
+        private TextMeshProUGUI _p1Text, _p2Text, _messageText, _eventsText, _snapshotText, _bannerText, _helpText, _mcpText;
         private GameObject _snapshotPanel;
-        private Button _pauseBtn, _p1ModeBtn, _p2ModeBtn, _ctrlP1Btn, _ctrlP2Btn;
+        private Button _pauseBtn, _p1ModeBtn, _p2ModeBtn, _ctrlP1Btn, _ctrlP2Btn, _p1StyleBtn, _p2StyleBtn;
         private Button[] _buildBtns;
         private Button[] _trainBtns;
         private bool _showSnapshot;
@@ -91,6 +91,9 @@ namespace AIWars.UI
             // message line
             _messageText = MakePanelText(root, "Message", new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 96), new Vector2(700, 30), 16f, TextAlignmentOptions.Center);
 
+            // MCP / agent status (bottom-right, above the bar)
+            _mcpText = MakePanelText(root, "McpStatus", new Vector2(1, 0), new Vector2(1, 0), new Vector2(1, 0), new Vector2(-8, 96), new Vector2(430, 58), 12f, TextAlignmentOptions.TopLeft);
+
             // banner
             _bannerText = MakeText(root, "Banner", 56f, TextAlignmentOptions.Center);
             var br = _bannerText.rectTransform;
@@ -139,8 +142,10 @@ namespace AIWars.UI
             _ctrlP2Btn = MakeButton(row1, "P2", 52, () => { _runner.ActivePlayer = 1; _input.CancelPlacement(); _input.ClearSelection(); });
             MakeLabel(row1, "P1:", 40);
             _p1ModeBtn = MakeButton(row1, "Human", 78, () => ToggleMode(0));
+            _p1StyleBtn = MakeButton(row1, "Balanced", 90, () => CycleStyle(0));
             MakeLabel(row1, "P2:", 40);
             _p2ModeBtn = MakeButton(row1, "Bot", 78, () => ToggleMode(1));
+            _p2StyleBtn = MakeButton(row1, "Balanced", 90, () => CycleStyle(1));
             MakeLabel(row1, "Speed:", 60);
             _pauseBtn = MakeButton(row1, "Pause", 80, () => _runner.TogglePause());
             MakeButton(row1, "1x", 44, () => _runner.Speed = 1f);
@@ -172,10 +177,22 @@ namespace AIWars.UI
 
         private void ToggleMode(int player)
         {
-            var mode = _runner.Control[player] == ControlMode.Human ? ControlMode.Bot : ControlMode.Human;
-            _runner.SetControl(player, mode);
+            // P1 cycles Human -> Bot -> Agent; P2 toggles Human <-> Bot (agents always play P1)
+            var cur = _runner.Control[player];
+            ControlMode next;
+            if (player == 0) next = cur == ControlMode.Human ? ControlMode.Bot : cur == ControlMode.Bot ? ControlMode.Agent : ControlMode.Human;
+            else next = cur == ControlMode.Human ? ControlMode.Bot : ControlMode.Human;
+            _runner.SetControl(player, next);
             _input.CancelPlacement();
         }
+
+        private void CycleStyle(int player)
+        {
+            var next = (BotStyle)(((int)_runner.BotStyles[player] + 1) % 4);
+            _runner.SetBotStyle(player, next);
+        }
+
+        private static string ModeLabel(ControlMode m) => m == ControlMode.Human ? "Human" : m == ControlMode.Bot ? "Bot" : "Agent";
 
         // ------------------------------------------------------------------ per-frame refresh
 
@@ -202,8 +219,21 @@ namespace AIWars.UI
 
             SetLabel(_pauseBtn, _runner.Paused ? "Resume" : "Pause");
             SetActive(_pauseBtn, _runner.Paused);
-            SetLabel(_p1ModeBtn, _runner.Control[0] == ControlMode.Human ? "Human" : "Bot");
-            SetLabel(_p2ModeBtn, _runner.Control[1] == ControlMode.Human ? "Human" : "Bot");
+            SetLabel(_p1ModeBtn, ModeLabel(_runner.Control[0]));
+            SetLabel(_p2ModeBtn, ModeLabel(_runner.Control[1]));
+            SetLabel(_p1StyleBtn, _runner.BotStyles[0].ToString());
+            SetLabel(_p2StyleBtn, _runner.BotStyles[1].ToString());
+            _p1StyleBtn.interactable = _runner.Control[0] == ControlMode.Bot;
+            _p2StyleBtn.interactable = _runner.Control[1] == ControlMode.Bot;
+
+            var mcp = _runner.Mcp;
+            string agentLine = _runner.Mode == RunMode.Rounds
+                ? $"agent {(string.IsNullOrEmpty(_runner.AgentName) ? "(waiting for start_game)" : _runner.AgentName)} | round {_runner.Round} | {_runner.Phase}"
+                : "no agent game (P1 mode Agent, or an agent calls start_game)";
+            _mcpText.text = (mcp != null ? $"MCP {mcp.Url}  req {mcp.RequestCount}{(string.IsNullOrEmpty(mcp.LastClient) ? "" : " | " + mcp.LastClient)}" : _runner.McpStatus)
+                + "\n" + agentLine + $"\nrun {_runner.Recorder.RunId}";
+            if (_runner.Mode == RunMode.Rounds && _runner.Phase == RoundPhase.WaitingForAgent && age >= 3f)
+                _messageText.text = $"Round {_runner.Round}: waiting for the agent's command";
             SetActive(_ctrlP1Btn, _runner.ActivePlayer == 0);
             SetActive(_ctrlP2Btn, _runner.ActivePlayer == 1);
 
@@ -232,7 +262,9 @@ namespace AIWars.UI
             var ps = sim.Players[p];
             var th = sim.TownHall(p);
             var sb = new StringBuilder();
-            string mode = _runner.Control[p] == ControlMode.Human ? "Human" : "Bot";
+            string mode = ModeLabel(_runner.Control[p]);
+            if (_runner.Control[p] == ControlMode.Bot) mode += " " + _runner.BotStyles[p];
+            if (_runner.Control[p] == ControlMode.Agent && !string.IsNullOrEmpty(_runner.AgentName)) mode += " " + _runner.AgentName;
             string active = _runner.ActivePlayer == p && _runner.Control[p] == ControlMode.Human ? "  <- you" : "";
             sb.Append($"<b>{ps.Name}</b> ({mode}){active}\n");
             sb.Append($"Gold {(int)ps.Gold}   +{sim.IncomePerSecond(p):0.#}/s   Pop {sim.PopulationUsed(p)}/{sim.PopulationCap(p)}\n");
