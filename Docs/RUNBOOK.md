@@ -11,7 +11,7 @@ Sanity check in a browser or terminal: `curl http://127.0.0.1:7811/` lists the t
 claude mcp add --transport http aiwars http://127.0.0.1:7811/mcp
 ```
 Then in any folder run `claude`, paste the contents of `Docs/AGENT_PROMPT.md`, and watch the Game view.
-Unattended loop (N games): `Tools/train.sh 10` (uses `Tools/mcp.json`; adjust flags if your `claude` version differs).
+Unattended loop (N games): `Tools/train.sh 10 balanced 6` (uses `Tools/mcp.json`, verified with Claude Code 2.1.x). Env knobs: `MODEL=sonnet`, `BUDGET=2.50` (USD cap per game, API billing only), `SEEDS="1 2 3"` (rotated per game). Run it from a terminal while Unity stays in Play mode; stop with Ctrl-C between games.
 
 **Claude Desktop**: Settings → Developer → Edit Config, add
 ```json
